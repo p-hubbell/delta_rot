@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>delta_rot — prototype</title>
+<style>
+  :root {
+    --bg: #0e0f13; --panel: #171920; --line: #262a35; --text: #e6e6ea; --dim: #8a8f9e;
+    --accent: #ff7a3d; --accent2: #6ad1ff; --danger: #ff4d6d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .2px; }
+  .sub { color: var(--dim); margin: 0 0 18px; max-width: 74ch; }
+  .top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+  button { background: #222632; color: var(--text); border: 1px solid #333949; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #4a5266; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #140b05; font-weight: 600; }
+  .status { color: var(--dim); font-size: 13px; }
+  canvas { width: 100%; display: block; border-radius: 10px; background: #08090c; border: 1px solid var(--line); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--dim); margin: 6px 2px 16px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 10px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
+  .panel h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #5f6578; margin: 14px 0 4px; font-weight: 600; }
+  .row { display: grid; grid-template-columns: 118px 1fr 96px; gap: 10px; align-items: center; margin: 7px 0; transition: opacity .15s; }
+  .row label { color: #c9ccd6; font-size: 13px; }
+  .row .val { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--dim); text-align: right; }
+  .row.wide { grid-template-columns: 118px 1fr; }
+  .row.pair { grid-template-columns: 118px 1fr 1fr; }
+  .row.off { opacity: .35; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input[type=number] { width: 100%; background: #10121a; color: var(--text); border: 1px solid #333949; border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 13px; }
+  select { width: 100%; background: #10121a; color: var(--text); border: 1px solid #333949; border-radius: 6px; padding: 5px 6px; font: inherit; font-size: 13px; }
+  .pads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0 6px; }
+  .pad { padding: 14px 6px; border-radius: 10px; font-weight: 700; letter-spacing: 1px; user-select: none; touch-action: none; text-align: center; }
+  .pad small { display: block; font-weight: 400; letter-spacing: 0; color: var(--dim); font-size: 11px; margin-top: 2px; }
+  .pad.on { background: var(--accent); color: #140b05; border-color: var(--accent); }
+  .pad.on small { color: #3a1a08; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #c9ccd6; margin: 6px 0; }
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; align-items: center; }
+  .presets button { font-size: 13px; padding: 6px 10px; }
+  .presets button.raw { border-color: #5a2a33; color: #ffb3c0; }
+  .presets button.sel { border-color: var(--accent); }
+  .presets span { color: var(--dim); font-size: 12px; margin-right: 2px; }
+  .meter { height: 6px; background: #0a0b0f; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); }
+  .meter > div { height: 100%; width: 0; background: linear-gradient(90deg, #3ad29f, #ffd24a 70%, #ff4d6d); }
+  .explain { margin-top: 22px; color: #b9bdc9; max-width: 80ch; }
+  .explain h3 { font-size: 15px; color: var(--text); margin: 18px 0 6px; }
+  .explain code { background: #1d2029; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .explain li { margin: 4px 0; }
+  .hidden { display: none; }
+  kbd { background: #222632; border: 1px solid #3a4152; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>delta_rot <span style="color:var(--dim);font-weight:400">· spectral datamosh prototype</span></h1>
+  <p class="sub">Source A is the <b>picture</b> (what the sound is made of). Source B is the <b>motion</b> (how it changes). Between keyframes, B's spectral deltas are applied to A's last keyframe. An IMA-ADPCM stage then corrupts the result. v2 adds the controls that keep it musical: tempo sync, level lock, pitch snapping, smooth motion, gliding heals and filtered codec damage.</p>
+
+  <div class="top">
+    <button id="start" class="primary">▶ Start audio</button>
+    <span class="status" id="status">Stopped. Use headphones, since the Raw preset is still harsh on purpose.</span>
+  </div>
+
+  <div class="presets" id="presets"></div>
+
+  <canvas id="spec" height="260"></canvas>
+  <div class="legend">
+    <span><i style="background:#6ad1ff"></i>I-frame (heal)</span>
+    <span><i style="background:#3a3f4d"></i>P-frame (mosh)</span>
+    <span><i style="background:#ff7a3d"></i>Repeated P (bloom)</span>
+    <span><i style="background:#ff4d6d"></i>Motion-vector error</span>
+    <span><i style="background:#b57bff"></i>MOSH held</span>
+    <span id="latency"></span>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Sources</h2>
+      <div class="row wide"><label>A · picture</label><select id="srcA"></select></div>
+      <div class="row"><label>A level</label><input type="range" id="lvlA" min="0" max="1.5" step="0.01" value="1"><span class="val" id="lvlA_v"></span></div>
+      <div class="row wide"><label>B · motion</label><select id="srcB"></select></div>
+      <div class="row"><label>B level</label><input type="range" id="lvlB" min="0" max="1.5" step="0.01" value="1"><span class="val" id="lvlB_v"></span></div>
+      <input type="file" id="fileA" accept="audio/*" class="hidden">
+      <input type="file" id="fileB" accept="audio/*" class="hidden">
+      <p class="status" style="margin:8px 0 4px">You only hear the output; B contributes only its <i>motion</i>. Built-in loops are 8 s at 120 BPM in A minor and play in sync.</p>
+
+      <h2 style="margin-top:18px">Groove</h2>
+      <label class="check"><input type="checkbox" id="sync"> Sync keyframes &amp; glitches to tempo</label>
+      <div class="row" data-sync="on"><label>BPM</label><input type="number" id="bpm" min="40" max="240" step="0.1"><span class="val"></span></div>
+      <div class="row wide" data-sync="on"><label>Keyframe every</label><select id="keyDiv"></select></div>
+      <div class="row wide" data-sync="on"><label>Glitch grid</label><select id="grid"></select></div>
+      <p class="status" style="margin:6px 0 4px">With sync on, heals land on the beat and blooms, vector errors and codec damage happen in whole grid steps instead of at random frames.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Spectral mosh</h2>
+      <div class="row"><label>Motion from</label><input type="range" id="m" min="0" max="1" step="0.01"><span class="val" id="m_v"></span></div>
+      <div class="row"><label>Motion detail</label><input type="range" id="detail" min="0" max="1" step="0.01"><span class="val" id="detail_v"></span></div>
+      <div class="row"><label>Motion amount</label><input type="range" id="amt" min="0" max="2" step="0.01"><span class="val" id="amt_v"></span></div>
+      <div class="row"><label>Pitch from</label><input type="range" id="pm" min="0" max="1" step="0.01"><span class="val" id="pm_v"></span></div>
+      <div class="row"><label>Snap to scale</label><input type="range" id="snap" min="0" max="1" step="0.01"><span class="val" id="snap_v"></span></div>
+      <div class="row pair"><label>Key</label><select id="root"></select><select id="scale"></select></div>
+      <h3>Healing</h3>
+      <div class="row" data-sync="off"><label>Keyframe every</label><input type="range" id="key" min="0" max="64" step="1"><span class="val" id="key_v"></span></div>
+      <div class="row"><label>Heal glide</label><input type="range" id="glide" min="0" max="24" step="1"><span class="val" id="glide_v"></span></div>
+      <div class="row"><label>Repair</label><input type="range" id="rep" min="0" max="1" step="0.01"><span class="val" id="rep_v"></span></div>
+      <div class="row"><label>Level lock</label><input type="range" id="lock" min="0" max="1" step="0.01"><span class="val" id="lock_v"></span></div>
+      <h3>Glitches</h3>
+      <div class="row"><label>Vector errors</label><input type="range" id="vec" min="0" max="1" step="0.01"><span class="val" id="vec_v"></span></div>
+      <div class="row wide"><label>Vector mode</label><select id="vecMode"><option value="1">Harmonic (jump by musical intervals)</option><option value="0">Linear (shift by bins, inharmonic)</option></select></div>
+      <div class="row"><label>Auto-bloom</label><input type="range" id="ab" min="0" max="1" step="0.01"><span class="val" id="ab_v"></span></div>
+      <div class="pads">
+        <button class="pad" id="padMosh">MOSH<small>hold · smear now · <kbd>M</kbd></small></button>
+        <button class="pad" id="padBloom">BLOOM<small>hold · repeat P · <kbd>B</kbd></small></button>
+        <button class="pad" id="padHeal">HEAL<small>keyframe now · <kbd>H</kbd></small></button>
+      </div>
+      <label class="check"><input type="checkbox" id="latch"> Latch pads (click to toggle instead of hold)</label>
+    </div>
+
+    <div class="panel">
+      <h2>ADPCM bend</h2>
+      <label class="check"><input type="checkbox" id="adOn"> Enable IMA-ADPCM stage (4-bit)</label>
+      <div class="row wide"><label>Damage type</label><select id="corMode"><option value="1">Step jolt (lo-fi dropouts)</option><option value="0">Bit flip (spiky, harsh)</option></select></div>
+      <div class="row"><label>Corruption</label><input type="range" id="cor" min="0" max="1" step="0.01"><span class="val" id="cor_v"></span></div>
+      <div class="row" data-sync="on"><label>Dirty steps</label><input type="range" id="gate" min="0" max="1" step="0.01"><span class="val" id="gate_v"></span></div>
+      <div class="row"><label>Damage tone</label><input type="range" id="tone" min="0" max="1" step="0.01"><span class="val" id="tone_v"></span></div>
+      <div class="row"><label>Resync block</label><input type="range" id="blk" min="0" max="5" step="1"><span class="val" id="blk_v"></span></div>
+      <div class="row"><label>Mix</label><input type="range" id="adMix" min="0" max="1" step="0.01"><span class="val" id="adMix_v"></span></div>
+      <p class="status" style="margin:8px 0 4px"><i>Damage tone</i> low-passes only the codec <i>error</i> (decoded minus clean), so the damage gets darker while the clean signal keeps its top end. Resyncs are faded in to remove clicks.</p>
+
+      <h2 style="margin-top:18px">Output</h2>
+      <label class="check"><input type="checkbox" id="tame"> Safeguards (gate &amp; limit B's motion, decaying blooms, smooth resync)</label>
+      <div class="row"><label>Dry / wet</label><input type="range" id="wet" min="0" max="1" step="0.01"><span class="val" id="wet_v"></span></div>
+      <div class="row"><label>Gain</label><input type="range" id="gain" min="0" max="1.5" step="0.01"><span class="val" id="gain_v"></span></div>
+      <div class="row wide"><label>Level</label><div class="meter"><div id="meter"></div></div></div>
+      <p class="status" style="margin:8px 0 4px" id="stats">—</p>
+    </div>
+  </div>
+
+  <div class="explain">
+    <h3>Why v1 was harsh, and what v2 does about it</h3>
+    <ul>
+      <li><b>Dividing by silence.</b> Motion from B is the ratio <code>B[now] / B[keyframe]</code>. Where B was nearly silent at the keyframe, that ratio explodes, and hundreds of bins hit the ceiling at once as broadband noise. <i>Safeguards</i> gate B's motion below −48 dB of its recent peak and soft-limit each frame's change to about ±13 dB. <i>Level lock</i> then pulls each output frame's loudness back to A's.</li>
+      <li><b>Speckle.</b> Per-bin deltas carry B's fine noise structure. <i>Motion detail</i> smooths B's deltas across frequency in constant-Q bands, so B moves A like a moving EQ or formant filter, much like a vocoder.</li>
+      <li><b>Wrong pitches.</b> Taking B's phase advance moves A's partials onto B's frequencies, which sounds metallic and inharmonic. <i>Pitch from</i> separates pitch from motion and defaults to A. When you do take B's pitch, <i>Snap to scale</i> quantizes each bin's frequency to the key.</li>
+      <li><b>Hard edges.</b> Keyframes snapped instantly and ADPCM resyncs jumped. <i>Heal glide</i> slides the reference back to A over several frames, and resyncs now fade their offset out.</li>
+      <li><b>Runaway blooms.</b> A repeated P-frame compounds forever. With safeguards on, each repeat is weaker (×0.85), so a bloom settles into a swelling freeze instead of a wall.</li>
+      <li><b>Random timing.</b> Glitches with no relation to the beat sound like errors. Rhythmic glitches sound like an arrangement. <i>Groove</i> puts heals, blooms, vector errors and codec damage on a grid.</li>
+      <li><b>Inharmonic shifts and fizzy codec damage.</b> Vector errors can now jump the motion by musical intervals (octaves, fifths, fourths). Codec damage can be <i>step jolts</i> (lo-fi dropouts) and is low-passed.</li>
+    </ul>
+    <h3>MOSH, BLOOM, HEAL</h3>
+    <p><b>MOSH</b> (hold) is the datamosh cut. Pressing it swaps the decoder's picture for A's spectrum from one beat ago, and while held, all motion comes from B and keyframes are skipped, so current motion keeps landing on the wrong picture. Releasing it heals back to A over the <i>Heal glide</i> time. <b>BLOOM</b> (hold) repeats recent motion. <b>HEAL</b> forces a keyframe.</p>
+    <h3>Port notes (VST3/CLAP)</h3>
+    <p>All the DSP is in one <code>MoshEngine</code> class with no allocation in the hot path. A becomes the main bus and B a sidechain. Report 2048 samples of latency. In a plugin, the groove clock comes from the host's transport (PPQ position) rather than an internal counter, and the random number generator should be seeded per grid step from that position so renders repeat.</p>
+  </div>
+</div>
+
+<!-- ============================ DSP (runs in the AudioWorklet) ============================ -->
+<script id="dsp-src" type="text/plain">
+const IMA_STEP = [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+const IMA_INDEX = [-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
+const TWO_PI = 2 * Math.PI;
+const princarg = (x) => x - TWO_PI * Math.round(x / TWO_PI);
+const HARMONIC_RATIOS = [0.5, 2 / 3, 3 / 4, 4 / 3, 3 / 2];   // octave down, fifth/fourth down, fourth/fifth up
+
+function imaDecode(st, code) {
+  const step = IMA_STEP[st.idx];
+  let vp = step >> 3;
+  if (code & 4) vp += step;
+  if (code & 2) vp += step >> 1;
+  if (code & 1) vp += step >> 2;
+  st.pred += (code & 8) ? -vp : vp;
+  if (st.pred > 32767) st.pred = 32767; else if (st.pred < -32768) st.pred = -32768;
+  st.idx += IMA_INDEX[code];
+  if (st.idx < 0) st.idx = 0; else if (st.idx > 88) st.idx = 88;
+  return st.pred;
+}
+
+class FFT {
+  constructor(n) {
+    this.n = n;
+    const levels = Math.round(Math.log2(n));
+    this.cos = new Float64Array(n / 2); this.sin = new Float64Array(n / 2);
+    for (let i = 0; i < n / 2; i++) { this.cos[i] = Math.cos(TWO_PI * i / n); this.sin[i] = Math.sin(TWO_PI * i / n); }
+    this.rev = new Uint32Array(n);
+    for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < levels; b++) r = (r << 1) | ((i >>> b) & 1); this.rev[i] = r; }
+  }
+  // in-place forward DFT (e^{-i...}); inverse = forward(im, re) then / n
+  forward(re, im) {
+    const n = this.n, rev = this.rev, cs = this.cos, sn = this.sin;
+    for (let i = 0; i < n; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) {
+        for (let j = i, k = 0; j < i + half; j++, k += step) {
+          const l = j + half;
+          const tre = re[l] * cs[k] + im[l] * sn[k];
+          const tim = -re[l] * sn[k] + im[l] * cs[k];
+          re[l] = re[j] - tre; im[l] = im[j] - tim;
+          re[j] += tre; im[j] += tim;
+        }
+      }
+    }
+  }
+}
+
+class Rng {
+  constructor(seed) { this.s = (seed >>> 0) || 1; }
+  next() { let x = this.s; x ^= x << 13; x ^= x >>> 17; x ^= x << 5; this.s = x >>> 0; return this.s / 4294967296; }
+}
+
+const PARAM_KEYS = ['m','pm','snap','keyInt','glide','amount','detail','lock','residual','vec','vecMode','ab',
+  'sync','bpm','keyDiv','gridDiv','adpcmOn','corMode','corrupt','corGate','adTone','blockSize','adpcmMix','tame','wet','gain'];
+
+class MoshEngine {
+  constructor(sr) {
+    this.sr = sr;
+    const N = this.N = 2048; this.mask = N - 1; this.hop = 512; const H = this.H = N / 2 + 1;
+    this.fft = new FFT(N);
+    this.win = new Float64Array(N);
+    for (let i = 0; i < N; i++) this.win[i] = 0.5 - 0.5 * Math.cos(TWO_PI * i / N);
+    this.olaScale = 1 / (1.5 * N);   // Hann^2 at 75% overlap sums to 1.5; 1/N for the inverse FFT
+    this.inA = new Float64Array(N); this.inB = new Float64Array(N); this.outBuf = new Float64Array(N);
+    this.pos = 0; this.hopCount = 0; this.clock = 0;
+    this.reA = new Float64Array(N); this.imA = new Float64Array(N);
+    this.reB = new Float64Array(N); this.imB = new Float64Array(N);
+    this.reY = new Float64Array(N); this.imY = new Float64Array(N);
+    const f = () => new Float64Array(H);
+    this.prevLogA = f(); this.prevPhA = f(); this.prevLogB = f(); this.prevPhB = f();
+    this.curLA = f(); this.curPA = f(); this.curMA = f(); this.magB = f(); this.phB = f();
+    this.dbL = f(); this.prefix = new Float64Array(H + 1); this.cumB = f(); this.limB = f(); this.avgDL = f();
+    // history of A's analysed frames (~1 s), so MOSH can swap in a stale picture
+    this.HIST = 96; this.histL = new Float32Array(this.HIST * H).fill(Math.log(1e-2))   /* silence */; this.histP = new Float32Array(this.HIST * H); this.histPos = 0;
+    this.dL = f(); this.dP = f(); this.lastDL = f(); this.lastDP = f();
+    this.refLog = f(); this.refPh = f(); this.expected = f();
+    this.EPS = 1e-2; this.LMIN = Math.log(this.EPS); this.LMAX = Math.log(N / 4);
+    this.MOTION_LIMIT = 2.5;          // B may move a bin at most ≈ ±22 dB away from its keyframe level (tamed)
+    this.BLOOM_LIMIT = 0.2;           // a repeated P-frame changes a bin by at most ≈ 1.7 dB per frame (tamed)
+    for (let k = 0; k < H; k++) {
+      this.expected[k] = TWO_PI * k * this.hop / N;
+      this.prevLogA[k] = this.prevLogB[k] = this.refLog[k] = this.LMIN;
+      this.lastDP[k] = this.expected[k];
+    }
+    this.framesSinceKey = 0; this.healReq = true; this.started = false; this.healLeft = 0;
+    this.moshHeld = false; this.moshStart = false; this.bloomHeld = false; this.autoBloomLeft = 0; this.bloomGain = 1;
+    this.runMaxB = 0; this.lg = 0;
+    this.lastKeyBlock = null; this.lastGridBlock = null; this.stepBloom = false; this.stepShift = 0; this.stepRatio = 1; this.stepDirty = true; this.pendingWarp = 1; this.activeRatio = 1;
+    // params (musical defaults)
+    this.m = 1; this.pm = 0; this.snap = 0; this.keyInt = 32; this.glide = 6; this.amount = 1; this.detail = 0.35; this.lock = 0.7;
+    this.residual = 0; this.vec = 0; this.vecMode = 1; this.ab = 0;
+    this.sync = true; this.bpm = 120; this.keyDiv = 4; this.gridDiv = 0.25;
+    this.adpcmOn = true; this.corMode = 1; this.corrupt = 0; this.corGate = 0.3; this.adTone = 6000; this.blockSize = 2048; this.adpcmMix = 1;
+    this.tame = true; this.wet = 1; this.gain = 0.8;
+    this.snapTable = new Float64Array(128); this.root = -1; this.scaleMask = 0; this.setScale(9, 0b010110101101);
+    // adpcm
+    this.enc = { pred: 0, idx: 0 }; this.dec = { pred: 0, idx: 0 }; this.blockCount = 0; this.adOff = 0; this.adLP = 0;
+    this.dcX = 0; this.dcY = 0;
+    // time-domain half of Level lock: slow makeup gain so the wet level follows the dry level
+    this.envD = 0; this.envW = 0; this.agc = 0; this.cEnv = 1 - Math.exp(-1 / (0.5 * sr)); this.cAgc = 1 - Math.exp(-1 / (0.05 * sr));
+    this.rng = new Rng(0x9e3779b9);
+    this.frameLog = []; this.glitches = 0; this.peak = 0;
+  }
+
+  // scale mask: bit i set = pitch class (root + i) allowed. Table maps a MIDI note to the nearest allowed note's frequency.
+  setScale(root, mask) {
+    if (root === this.root && mask === this.scaleMask) return;
+    this.root = root; this.scaleMask = mask;
+    const ok = (n) => (mask >> (((n - root) % 12 + 12) % 12)) & 1;
+    for (let n = 0; n < 128; n++) {
+      let t = n;
+      for (let d = 0; d < 12; d++) { if (ok(n - d)) { t = n - d; break; } if (ok(n + d)) { t = n + d; break; } }
+      this.snapTable[n] = 440 * Math.pow(2, (t - 69) / 12);
+    }
+  }
+
+  message(d) {
+    if (d.type === 'params') {
+      for (const k of PARAM_KEYS) if (k in d) this[k] = (k === 'blockSize' && d[k] === 0) ? Infinity : d[k];
+      if ('root' in d && 'scaleMask' in d) this.setScale(d.root, d.scaleMask);
+    } else if (d.type === 'mosh') {
+      // MOSH (hold): swap in a stale picture, take all motion from B, skip keyframes. Release: heal (with glide).
+      if (d.on && !this.moshHeld) this.moshStart = true;
+      if (!d.on && this.moshHeld) this.healReq = true;
+      this.moshHeld = !!d.on;
+    }
+    else if (d.type === 'bloom') { this.bloomHeld = !!d.on; if (!d.on) this.autoBloomLeft = 0; }
+    else if (d.type === 'heal') this.healReq = true;
+    else if (d.type === 'clock') { this.clock = 0; this.lastKeyBlock = null; this.lastGridBlock = null; }
+  }
+
+  _pickVector() {
+    if (this.vecMode === 1) {
+      const r = HARMONIC_RATIOS[(this.rng.next() * HARMONIC_RATIOS.length) | 0];
+      this.stepShift = 0;
+      // tamed: the picture itself jumps by the interval once (a transposed block), then motion carries on.
+      // raw: every frame's deltas are remapped, which pumps up bins where A is quiet.
+      if (this.tame) { this.pendingWarp = r; this.stepRatio = 1; } else this.stepRatio = r;
+    }
+    else { let s = 1 + ((this.rng.next() * 48) | 0); if (this.rng.next() < 0.5) s = -s; this.stepShift = s; this.stepRatio = 1; }
+  }
+
+  _frame() {
+    const N = this.N, H = this.H, p = this.pos, w = this.win, mask = this.mask, tame = this.tame;
+    const { reA, imA, reB, imB, reY, imY, inA, inB } = this;
+    for (let j = 0; j < N; j++) {
+      const idx = (p + j) & mask;
+      reA[j] = inA[idx] * w[j]; imA[j] = 0;
+      reB[j] = inB[idx] * w[j]; imB[j] = 0;
+    }
+    this.fft.forward(reA, imA); this.fft.forward(reB, imB);
+
+    // ---- analysis
+    const eps = this.EPS, exp = this.expected;
+    const { prevLogA, prevPhA, prevLogB, prevPhB, curLA, curPA, curMA, magB, phB, dbL, dL, dP } = this;
+    let maxB = 0;
+    for (let k = 0; k < H; k++) {
+      const ma = Math.hypot(reA[k], imA[k]);
+      curMA[k] = ma; curPA[k] = Math.atan2(imA[k], reA[k]); curLA[k] = Math.log(ma + eps);
+      const mb = Math.hypot(reB[k], imB[k]); magB[k] = mb; phB[k] = Math.atan2(imB[k], reB[k]);
+      if (mb > maxB) maxB = mb;
+    }
+    const hb = this.histPos * H;
+    for (let k = 0; k < H; k++) { this.histL[hb + k] = curLA[k]; this.histP[hb + k] = curPA[k]; }
+    this.histPos = (this.histPos + 1) % this.HIST;
+    // motion gate: B bins below −48 dB of B's recent peak carry no motion (no dividing by silence)
+    this.runMaxB = Math.max(maxB, this.runMaxB * 0.98);
+    const floorB = tame ? Math.max(eps, this.runMaxB * 0.004) : eps;
+    for (let k = 0; k < H; k++) {
+      const lb = Math.log(magB[k] + floorB);
+      dbL[k] = lb - prevLogB[k]; prevLogB[k] = lb;
+    }
+    // motion detail: constant-Q smoothing of B's magnitude deltas across frequency
+    const q = (1 - this.detail) * 0.35;
+    if (q > 0.001) {
+      const pre = this.prefix; pre[0] = 0;
+      for (let k = 0; k < H; k++) pre[k + 1] = pre[k] + dbL[k];
+      for (let k = 0; k < H; k++) {
+        const hw = Math.round(k * q), lo = Math.max(0, k - hw), hi = Math.min(H - 1, k + hw);
+        reY[k] = (pre[hi + 1] - pre[lo]) / (hi - lo + 1);
+      }
+      for (let k = 0; k < H; k++) dbL[k] = reY[k];
+    }
+    // blend A's and B's motion; pitch (phase advance) is blended separately
+    const m = this.moshHeld ? 1 : this.m, pm = this.pm, LIM = this.MOTION_LIMIT, snap = this.snap;
+    const toHz = this.sr / (TWO_PI * this.hop), toAdv = 1 / toHz;
+    for (let k = 0; k < H; k++) {
+      const daL = curLA[k] - prevLogA[k], daP = exp[k] + princarg(curPA[k] - prevPhA[k] - exp[k]);
+      const dbP = exp[k] + princarg(phB[k] - prevPhB[k] - exp[k]);
+      prevLogA[k] = curLA[k]; prevPhA[k] = curPA[k]; prevPhB[k] = phB[k];
+      // limit B's *cumulative* motion since the keyframe (not each frame's step), so the deltas still
+      // telescope: fast attacks and slow decays cancel out instead of ratcheting the level down
+      let bL = dbL[k];
+      if (tame) { const c = this.cumB[k] + bL; this.cumB[k] = c; const lim = LIM * Math.tanh(c / LIM); bL = lim - this.limB[k]; this.limB[k] = lim; }
+      dL[k] = (1 - m) * daL + m * bL;
+      let adv = (1 - pm) * daP + pm * dbP;
+      if (snap > 0) {
+        const hz = adv * toHz;
+        if (hz > 25) {
+          const note = Math.min(127, Math.max(0, Math.round(69 + 12 * Math.log2(hz / 440))));
+          adv += snap * (this.snapTable[note] * toAdv - adv);
+        }
+      }
+      dP[k] = adv;
+    }
+
+    // ---- frame type: I (keyframe), P (delta), R (repeated delta = bloom)
+    let keyEvent = false;
+    if (this.sync) {
+      const spb = 60 / this.bpm * this.sr, tEff = this.clock - N / 2;   // frame centre, in input samples
+      if (this.keyDiv > 0) {
+        const kb = Math.floor(tEff / (this.keyDiv * spb));
+        if (kb !== this.lastKeyBlock) { keyEvent = this.lastKeyBlock !== null; this.lastKeyBlock = kb; }
+      }
+      const gb = Math.floor(tEff / (this.gridDiv * spb));
+      if (gb !== this.lastGridBlock) {
+        this.lastGridBlock = gb;
+        this.stepBloom = this.rng.next() < this.ab * 0.6;
+        this.stepShift = 0; this.stepRatio = 1;
+        if (this.rng.next() < this.vec * 0.6) this._pickVector();
+        this.stepDirty = this.rng.next() < this.corGate;
+      }
+    } else {
+      keyEvent = this.keyInt > 0 && this.framesSinceKey >= this.keyInt;
+      this.stepDirty = true; this.stepShift = 0; this.stepRatio = 1;
+    }
+
+    let type;
+    if (this.healReq) { type = 1; this.healReq = false; }
+    else if (!this.moshHeld && keyEvent) type = 1;
+    else if (this.bloomHeld || (this.sync ? this.stepBloom : this.autoBloomLeft > 0)) { type = 2; if (!this.sync && this.autoBloomLeft > 0) this.autoBloomLeft--; }
+    else if (!this.sync && this.ab > 0 && this.rng.next() < this.ab * 0.1) { type = 2; this.autoBloomLeft = 3 + ((this.rng.next() * 24) | 0); }
+    else type = 0;
+    if (!this.sync && type !== 1 && this.vec > 0 && this.rng.next() < this.vec * 0.5) this._pickVector();
+    let warp = type === 1 ? 1 : this.pendingWarp; this.pendingWarp = 1;
+    if (type === 1) this.activeRatio = 1;
+    else if (warp !== 1) {
+      const nr = this.activeRatio * warp;
+      if (nr >= 0.24 && nr <= 2.3) this.activeRatio = nr; else warp = 1;
+    }
+    // tamed transpositions keep reading motion from the source bins (k / ratio), with phase advance scaled by
+    // the ratio: a consistent phase-vocoder pitch shift of the moshed picture, held until the next keyframe
+    const shift = type === 1 ? 0 : this.stepShift, ratio = type === 1 ? 1 : this.stepRatio * this.activeRatio;
+
+    // ---- decoder
+    const { refLog, refPh, lastDL, lastDP } = this;
+    if (warp !== 1) {                     // transpose the reference by a musical interval (uses reY as scratch)
+      for (let k = 0; k < H; k++) { const ks = Math.round(k / warp); reY[k] = ks < H ? refLog[ks] : this.LMIN; imY[k] = ks < H ? refPh[ks] : 0; }
+      for (let k = 0; k < H; k++) { refLog[k] = reY[k]; refPh[k] = imY[k]; }
+    }
+    if (this.moshStart && type !== 1) {   // the datamosh cut: current motion now lands on the picture from one beat ago
+      this.moshStart = false;
+      const beat = this.sync ? 60 / this.bpm : 0.5;
+      const lag = Math.max(4, Math.min(this.HIST - 1, Math.round(beat * this.sr / this.hop)));
+      const hb0 = ((this.histPos - 1 - lag + 2 * this.HIST) % this.HIST) * H;
+      for (let k = 0; k < H; k++) { refLog[k] = this.histL[hb0 + k]; refPh[k] = this.histP[hb0 + k]; }
+      this.cumB.fill(0); this.limB.fill(0); this.healLeft = 0;
+    }
+    const instantHeal = type === 1 && (this.glide <= 1 || !this.started);
+    if (instantHeal) {
+      refLog.set(curLA); refPh.set(curPA); this.healLeft = 0;
+    } else {
+      if (type === 1) this.healLeft = this.glide;
+      if (type === 0) {
+        // tamed blooms repeat a smoothed average of recent motion, not the last frame (often a broadband onset)
+        const avg = this.avgDL;
+        for (let k = 0; k < H; k++) avg[k] += 0.25 * (dL[k] - avg[k]);
+        if (tame) { const BL = this.BLOOM_LIMIT; for (let k = 0; k < H; k++) lastDL[k] = BL * Math.tanh(avg[k] / BL); }
+        else lastDL.set(dL);
+        lastDP.set(dP); this.bloomGain = 1;
+      }
+      if (type === 2) this.bloomGain *= tame ? 0.85 : 1;
+      const useStored = type === 2;
+      const sL = useStored ? lastDL : dL, sP = useStored ? lastDP : dP;
+      const amt = this.amount * (useStored ? this.bloomGain : 1);
+      let r = this.residual;
+      if (this.healLeft > 0) { r = Math.max(r, 1 / this.healLeft); this.healLeft--; }
+      // state may sink well below silence (synthesis maps anything under LMIN to 0); clamping at LMIN would
+      // throw away downward motion but keep upward motion, so quiet bins would ratchet up after every bloom
+      const LMIN = this.LMIN - 14, LMAX = this.LMAX;
+      // tamed blooms only swell bins within 40 dB of the loudest one: partials grow, the noise floor doesn't
+      let growFloor = -Infinity;
+      if (useStored && tame) { let mx = LMIN; for (let k = 0; k < H; k++) if (refLog[k] > mx) mx = refLog[k]; growFloor = mx - 4.6; }
+      for (let k = 0; k < H; k++) {
+        let dl, dp;
+        if (ratio !== 1) {
+          const ks = Math.round(k / ratio);
+          if (ks < H) { dl = sL[ks]; dp = sP[ks] * ratio; } else { dl = 0; dp = exp[k]; }
+        } else if (shift !== 0) {
+          const ks = k - shift;
+          if (ks >= 0 && ks < H) { dl = sL[ks]; dp = sP[ks]; } else { dl = 0; dp = exp[k]; }
+        } else { dl = sL[k]; dp = sP[k]; }
+        if (dl > 0 && refLog[k] < growFloor) dl = 0;
+        let L = refLog[k] + amt * dl, P = refPh[k] + dp;
+        if (r > 0) { L += r * (curLA[k] - L); P += r * princarg(curPA[k] - P); }
+        refLog[k] = L < LMIN ? LMIN : (L > LMAX ? LMAX : L);
+        refPh[k] = princarg(P);
+      }
+    }
+    if (type === 1) { this.framesSinceKey = 0; this.cumB.fill(0); this.limB.fill(0); } else this.framesSinceKey++;
+    this.started = true;
+    this.frameLog.push(type | ((shift || this.stepRatio !== 1 || warp !== 1) ? 4 : 0) | (this.moshHeld ? 8 : 0));
+
+    // ---- synthesis with level lock (match the frame's energy to A's)
+    let EA = 0, EO = 0;
+    for (let k = 0; k < H; k++) {
+      const mag = Math.max(0, Math.exp(refLog[k]) - eps);
+      reY[k] = mag; EO += mag * mag; EA += curMA[k] * curMA[k];
+    }
+    let lgT = 0.5 * Math.log((EA + 1e-6) / (EO + 1e-6));
+    lgT = lgT < -6 ? -6 : (lgT > 1.5 ? 1.5 : lgT);
+    this.lg += 0.5 * (lgT - this.lg);
+    const lock = this.moshHeld ? Math.max(this.lock, 0.95) : this.lock;   // MOSH shouldn't duck the level
+    const g = lock > 0 ? Math.exp(lock * this.lg) : 1;
+    for (let k = 0; k < H; k++) {
+      const mag = reY[k] * g;
+      reY[k] = mag * Math.cos(refPh[k]); imY[k] = mag * Math.sin(refPh[k]);
+    }
+    imY[0] = 0; imY[N / 2] = 0;
+    for (let k = 1; k < N / 2; k++) { reY[N - k] = reY[k]; imY[N - k] = -imY[k]; }
+    this.fft.forward(imY, reY);          // inverse via swap trick; real part lands in reY
+    const out = this.outBuf, sc = this.olaScale;
+    for (let j = 0; j < N; j++) out[(p + j) & mask] += reY[j] * w[j] * sc;
+  }
+
+  _adpcm(x) {
+    const s = Math.round((x > 1 ? 1 : x < -1 ? -1 : x) * 32767);
+    const e = this.enc;
+    let step = IMA_STEP[e.idx], diff = s - e.pred, code = 0;
+    if (diff < 0) { code = 8; diff = -diff; }
+    if (diff >= step) { code |= 4; diff -= step; } step >>= 1;
+    if (diff >= step) { code |= 2; diff -= step; } step >>= 1;
+    if (diff >= step) { code |= 1; }
+    const clean = imaDecode(e, code);                      // encoder tracks the ideal decoder
+    if (this.corrupt > 0 && this.stepDirty && this.rng.next() < this.corrupt) {
+      if (this.corMode === 0) code ^= 1 << ((this.rng.next() * 4) | 0);
+      else if (this.rng.next() < 0.75) this.dec.idx = Math.max(0, this.dec.idx - 4 - ((this.rng.next() * 9) | 0));
+      else this.dec.idx = Math.min(88, this.dec.idx + 2 + ((this.rng.next() * 3) | 0));
+      this.glitches++;
+    }
+    imaDecode(this.dec, code);                             // the real decoder drifts
+    if (++this.blockCount >= this.blockSize) {             // block header: resync
+      this.blockCount = 0;
+      if (this.tame) this.adOff += this.dec.pred - e.pred; // keep the waveform continuous, then fade the offset
+      this.dec.pred = e.pred; this.dec.idx = e.idx;
+    }
+    const decoded = this.dec.pred + this.adOff;
+    this.adOff = this.tame ? this.adOff * 0.995 : 0;
+    // low-pass only the error (decoded − clean), so damage gets darker but the signal keeps its top end
+    const err = (decoded - clean) / 32768;
+    const a = this.adTone >= 19000 ? 1 : 1 - Math.exp(-TWO_PI * this.adTone / this.sr);
+    this.adLP += a * (err - this.adLP);
+    return clean / 32768 + this.adLP;
+  }
+
+  process(inA, inB, out, n) {
+    const mask = this.mask;
+    let peak = this.peak;
+    for (let i = 0; i < n; i++) {
+      const p = this.pos;
+      const dry = this.inA[p];                 // input delayed by exactly N = latency
+      this.inA[p] = inA[i]; this.inB[p] = inB ? inB[i] : 0;
+      let wet = this.outBuf[p]; this.outBuf[p] = 0;
+      this.pos = (p + 1) & mask; this.clock++;
+      if (++this.hopCount === this.hop) { this.hopCount = 0; this._frame(); }
+      // after overlap-add, a moshed picture can partly cancel itself; level-match it to the dry signal (slowly)
+      this.envD += this.cEnv * (dry * dry - this.envD); this.envW += this.cEnv * (wet * wet - this.envW);
+      const lockAmt = this.moshHeld ? Math.max(this.lock, 0.95) : this.lock;
+      let tg = 0.5 * Math.log((this.envD + 1e-9) / (this.envW + 1e-9));
+      tg = tg < -1.4 ? -1.4 : (tg > 1.4 ? 1.4 : tg);                    // at most ±12 dB of makeup
+      this.agc += this.cAgc * (lockAmt * tg - this.agc);
+      wet *= Math.exp(this.agc);
+      if (this.adpcmOn) { const b = this._adpcm(wet); wet += this.adpcmMix * (b - wet); }
+      let y = (dry + this.wet * (wet - dry)) * this.gain;
+      const yd = y - this.dcX + 0.995 * this.dcY;     // DC blocker (ADPCM drift leaves offsets)
+      this.dcX = y; this.dcY = Number.isFinite(yd) ? yd : 0;
+      y = this.dcY;
+      const a = Math.abs(y);                          // soft safety clip above 0.8
+      if (a > 0.8) y = Math.sign(y) * (0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2));
+      out[i] = y;
+      if (a > peak) peak = a;
+    }
+    this.peak = peak;
+  }
+}
+
+if (typeof registerProcessor === 'function') {
+  class MoshProcessor extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.e = new MoshEngine(sampleRate);
+      this.port.onmessage = (ev) => this.e.message(ev.data);
+      this.a = new Float32Array(128); this.b = new Float32Array(128); this.o = new Float32Array(128);
+    }
+    mono(input, dst, n) {
+      dst.fill(0, 0, n);
+      if (!input || input.length === 0) return;
+      const g = 1 / input.length;
+      for (const ch of input) for (let i = 0; i < n; i++) dst[i] += ch[i] * g;
+    }
+    process(inputs, outputs) {
+      const out = outputs[0], n = out[0].length;
+      if (this.a.length < n) { this.a = new Float32Array(n); this.b = new Float32Array(n); this.o = new Float32Array(n); }
+      this.mono(inputs[0], this.a, n); this.mono(inputs[1], this.b, n);
+      this.e.process(this.a, this.b, this.o, n);
+      for (const ch of out) ch.set(this.o.subarray(0, n));
+      if (this.e.frameLog.length >= 6) {
+        this.port.postMessage({ f: this.e.frameLog, g: this.e.glitches, peak: this.e.peak });
+        this.e.frameLog = []; this.e.peak = 0;
+      }
+      return true;
+    }
+  }
+  registerProcessor('mosh-processor', MoshProcessor);
+}
+</script>
+
+<!-- ============================ UI / host ============================ -->
+<script>
+const $ = (id) => document.getElementById(id);
+const DSP_SRC = $('dsp-src').textContent;
+const LOOP_SECONDS = 8;
+
+// ---------- built-in test loops (8 s, 120 BPM, A minor) ----------
+function normalize(x, peak = 0.6) { let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); if (m > 0) for (let i = 0; i < x.length; i++) x[i] *= peak / m; return x; }
+const mtof = (n) => 440 * Math.pow(2, (n - 69) / 12);
+function bandpass(f, q, sr) { const w = 2 * Math.PI * f / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al; return [al / a0, 0, -al / a0, -2 * Math.cos(w) / a0, (1 - al) / a0]; }
+
+const GEN = {
+  pad(sr) {
+    const n = sr * LOOP_SECONDS, x = new Float32Array(n);
+    const chords = [[57, 60, 64, 69, 45], [53, 57, 60, 65, 41], [48, 55, 60, 64, 48], [55, 59, 62, 67, 43]];
+    const detune = [-0.11, 0, 0.09];
+    const ph = new Float64Array(5 * 3); let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, bar = Math.floor(t / 2) % 4, tb = t % 2;
+      const env = Math.min(1, tb / 0.25) * (tb > 1.8 ? (2 - tb) / 0.2 : 1);
+      let s = 0;
+      chords[bar].forEach((note, vi) => detune.forEach((d, di) => {
+        const k = vi * 3 + di; ph[k] = (ph[k] + mtof(note + d) / sr) % 1; s += (2 * ph[k] - 1) * (vi === 4 ? 1.4 : 1);
+      }));
+      const cut = 600 + 1800 * (0.5 + 0.5 * Math.sin(2 * Math.PI * t / 4));
+      lp += (1 - Math.exp(-2 * Math.PI * cut / sr)) * (s * env - lp);
+      x[i] = lp;
+    }
+    return normalize(x, 0.55);
+  },
+  lead(sr) {
+    const n = sr * LOOP_SECONDS, x = new Float32Array(n);
+    const notes = [69, 72, 76, 74, 72, 67, 69, 64, 65, 69, 72, 71, 67, 71, 74, 76];
+    let ph = 0, f = mtof(notes[0]), lp = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, idx = Math.floor(t / 0.5) % 16, tn = t % 0.5;
+      const target = mtof(notes[idx]);
+      f += (target - f) * (1 - Math.exp(-1 / (0.06 * sr)));
+      const vib = tn > 0.15 ? 1 + 0.008 * Math.sin(2 * Math.PI * 5.5 * t) : 1;
+      ph = (ph + f * vib / sr) % 1;
+      const s = (ph < 0.5 ? 1 : -1) * 0.6 + (2 * ph - 1) * 0.4;
+      lp += 0.25 * (s - lp);
+      x[i] = lp * Math.min(1, tn / 0.01) * (0.6 + 0.4 * Math.exp(-tn * 4));
+    }
+    return normalize(x, 0.5);
+  },
+  drums(sr) {
+    const n = sr * LOOP_SECONDS, x = new Float32Array(n), step = 0.125;
+    const kick = [0, 6, 8, 11], snare = [4, 12];
+    let seed = 12345; const noise = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2147483648 - 1);
+    const add = (start, fn, len) => { const s0 = Math.floor(start * sr); for (let i = 0; i < len * sr && s0 + i < n; i++) x[s0 + i] += fn(i / sr); };
+    for (let bar = 0; bar < 4; bar++) for (let s = 0; s < 16; s++) {
+      const t0 = bar * 2 + s * step;
+      if (kick.includes(s)) { let ph = 0; add(t0, (t) => { const f = 45 + 110 * Math.exp(-t * 30); ph += f / sr; return Math.sin(2 * Math.PI * ph) * Math.exp(-t * 7); }, 0.45); }
+      if (snare.includes(s)) { add(t0, (t) => (noise() * 0.7 * Math.exp(-t * 18) + Math.sin(2 * Math.PI * 190 * t) * 0.5 * Math.exp(-t * 30)), 0.3); }
+      const open = s === 14; let prev = 0;
+      add(t0, (t) => { const w = noise(), h = w - prev; prev = w; return h * (s % 2 ? 0.22 : 0.12) * Math.exp(-t * (open ? 9 : 55)); }, open ? 0.3 : 0.08);
+    }
+    return normalize(x, 0.7);
+  },
+  voice(sr) {
+    const n = sr * LOOP_SECONDS, x = new Float32Array(n);
+    const V = { a: [800, 1150, 2900], e: [400, 1600, 2700], i: [270, 2300, 3000], o: [450, 800, 2830], u: [325, 700, 2530] };
+    const seq = ['a', 'i', 'o', 'e', 'u', 'a', 'e', 'i', 'o', 'u', 'a', 'o', 'e', 'i', 'a', 'u'];
+    const pitches = [57, 57, 60, 62, 60, 57, 55, 57, 57, 60, 64, 62, 60, 57, 55, 52];
+    const st = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+    let ph = 0, cf = [...V.a], co = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, idx = Math.floor(t / 0.5) % 16, tn = t % 0.5;
+      const tgt = V[seq[idx]];
+      if (i % 32 === 0) { for (let j = 0; j < 3; j++) cf[j] += (tgt[j] - cf[j]) * 0.08; co = cf.map((f, j) => bandpass(f, [9, 12, 14][j], sr)); }
+      ph = (ph + mtof(pitches[idx]) * (1 + 0.01 * Math.sin(2 * Math.PI * 5 * t)) / sr) % 1;
+      const src = 2 * ph - 1;
+      let y = 0;
+      for (let j = 0; j < 3; j++) {
+        const [b0, b1, b2, a1, a2] = co[j], s = st[j];
+        const o = b0 * src + b1 * s[0] + b2 * s[1] - a1 * s[2] - a2 * s[3];
+        s[1] = s[0]; s[0] = src; s[3] = s[2]; s[2] = o; y += o * [1, 0.7, 0.4][j];
+      }
+      x[i] = y * Math.min(1, tn / 0.03) * Math.min(1, (0.5 - tn) / 0.06);
+    }
+    return normalize(x, 0.6);
+  },
+  sweep(sr) {
+    const n = sr * LOOP_SECONDS, x = new Float32Array(n), s = [0, 0, 0, 0];
+    let seed = 777, co;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr, u = (t % 2) / 2;
+      if (i % 32 === 0) co = bandpass(200 * Math.pow(30, u), 6, sr);
+      const w = (seed = (seed * 1664525 + 1013904223) >>> 0) / 2147483648 - 1;
+      const o = co[0] * w + co[1] * s[0] + co[2] * s[1] - co[3] * s[2] - co[4] * s[3];
+      s[1] = s[0]; s[0] = w; s[3] = s[2]; s[2] = o;
+      x[i] = o * (0.4 + 0.6 * ((t * 4) % 1 < 0.6 ? 1 : 0.15));
+    }
+    return normalize(x, 0.6);
+  },
+};
+const SOURCES = [['pad', 'Pad chords'], ['lead', 'Gliding lead'], ['drums', 'Drum loop'], ['voice', 'Talking vowels'], ['sweep', 'Noise sweep'], ['file', 'Audio file…'], ['mic', 'Microphone']];
+
+// ---------- parameter mappings ----------
+const KEY_STEPS = 64;
+const keyFrames = (v) => v >= KEY_STEPS ? 0 : Math.max(1, Math.round(Math.pow(2, (v / (KEY_STEPS - 1)) * 7)));
+const BLOCKS = [64, 256, 1024, 4096, 16384, 0];
+const corruptProb = (v) => v <= 0 ? 0 : Math.pow(10, -6 + 4 * v);
+const toneHz = (v) => Math.round(800 * Math.pow(25, v));       // 800 Hz … 20 kHz
+const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+const SCALES = { minor: [0, 2, 3, 5, 7, 8, 10], major: [0, 2, 4, 5, 7, 9, 11], minPent: [0, 3, 5, 7, 10], majPent: [0, 2, 4, 7, 9], dorian: [0, 2, 3, 5, 7, 9, 10], chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
+const SCALE_LABELS = { minor: 'Natural minor', major: 'Major', minPent: 'Minor pentatonic', majPent: 'Major pentatonic', dorian: 'Dorian', chromatic: 'Chromatic' };
+const DIVS = [['0.25', '1/16'], ['0.5', '1/8'], ['1', '1/4 (beat)'], ['2', '1/2'], ['4', '1 bar'], ['8', '2 bars'], ['16', '4 bars'], ['0', '∞ never']];
+const GRIDS = [['0.125', '1/32'], ['0.25', '1/16'], ['0.5', '1/8'], ['1', '1/4'], ['2', '1/2']];
+
+const DEFAULTS = {
+  srcA: 'pad', srcB: 'drums', m: 1, detail: 0.35, amt: 1, pm: 0, snap: 0, root: '9', scale: 'minor',
+  key: 40, glide: 6, rep: 0, lock: 0.7, vec: 0, vecMode: '1', ab: 0,
+  sync: true, bpm: 120, keyDiv: '4', grid: '0.25',
+  adOn: true, corMode: '1', cor: 0, gate: 0.3, tone: 0.6, blk: 3, adMix: 1, tame: true, wet: 1, gain: 0.8,
+};
+const P = (o) => ({ ...DEFAULTS, ...o });
+const PRESETS = {
+  'Transparent': P({ m: 0, adOn: false, lock: 0, glide: 0 }),
+  'Drums pump the pad': P({ srcA: 'pad', srcB: 'drums', detail: 0.3, lock: 0.75, keyDiv: '4', cor: 0.6, gate: 0.25, tone: 0.45 }),
+  'Vowels sing the pad': P({ srcA: 'pad', srcB: 'voice', detail: 0.12, amt: 1.2, lock: 0.85, keyDiv: '8', glide: 10 }),
+  'Lead plays the drums': P({ srcA: 'drums', srcB: 'lead', m: 0.8, detail: 0.6, pm: 1, snap: 1, lock: 0.85, keyDiv: '2', glide: 4 }),
+  'Harmonic blooms': P({ srcA: 'lead', srcB: 'lead', m: 0, ab: 0.45, vec: 0.4, vecMode: '1', grid: '0.5', keyDiv: '4', lock: 0.8, glide: 8 }),
+  'Tape-ish codec': P({ srcA: 'voice', srcB: 'voice', m: 0, keyDiv: '4', cor: 0.62, gate: 0.4, tone: 0.3, blk: 2, corMode: '1' }),
+  'Raw v1 (harsh)': P({ srcA: 'pad', srcB: 'drums', m: 0.85, pm: 0.85, detail: 1, amt: 1.4, lock: 0, glide: 0, key: 64, vec: 0.25, vecMode: '0', ab: 0.04, sync: false, cor: 0.45, corMode: '0', tone: 1, blk: 3, adMix: 0.7, tame: false, gain: 0.45 }),
+};
+
+const sr = () => (ctx ? ctx.sampleRate : 48000);
+const pct = (v) => `${Math.round(v * 100)}%`;
+const fmt = {
+  m: (v) => v < 0.02 ? 'A (self)' : v > 0.98 ? 'B' : `${Math.round((1 - v) * 100)}A/${Math.round(v * 100)}B`,
+  pm: (v) => v < 0.02 ? 'A' : v > 0.98 ? 'B' : `${Math.round((1 - v) * 100)}A/${Math.round(v * 100)}B`,
+  detail: (v) => v > 0.98 ? 'per-bin (raw)' : v < 0.02 ? 'broad bands' : pct(v),
+  snap: (v) => v < 0.01 ? 'off' : pct(v),
+  key: (v) => { const k = keyFrames(+v); return k === 0 ? '∞ never' : `${k} fr · ${Math.round(k * 512 / sr() * 1000)} ms`; },
+  glide: (v) => +v <= 1 ? 'instant' : `${v} fr · ${Math.round(v * 512 / sr() * 1000)} ms`,
+  amt: (v) => `${(+v).toFixed(2)}×`, rep: pct, lock: pct, gate: pct, adMix: pct,
+  vec: (v) => +v < 0.01 ? 'off' : pct(v), ab: (v) => +v < 0.01 ? 'off' : pct(v),
+  cor: (v) => { const p = corruptProb(+v); return p === 0 ? 'off' : `${(p * sr()).toFixed(p * sr() < 10 ? 1 : 0)}/s`; },
+  tone: (v) => { const h = toneHz(+v); return h >= 19000 ? 'open' : h >= 1000 ? `${(h / 1000).toFixed(1)} kHz` : `${h} Hz`; },
+  blk: (v) => BLOCKS[v] === 0 ? '∞ never' : `${BLOCKS[v]} smp`,
+  wet: (v) => `${Math.round(v * 100)}% wet`, gain: (v) => `${(+v).toFixed(2)}`,
+  lvlA: (v) => `${(+v).toFixed(2)}`, lvlB: (v) => `${(+v).toFixed(2)}`,
+};
+
+function collectParams() {
+  const scale = SCALES[$('scale').value];
+  return {
+    type: 'params',
+    m: +$('m').value, pm: +$('pm').value, snap: +$('snap').value, detail: +$('detail').value, amount: +$('amt').value,
+    root: +$('root').value, scaleMask: scale.reduce((acc, s) => acc | (1 << s), 0),
+    keyInt: keyFrames(+$('key').value), glide: +$('glide').value, residual: Math.pow(+$('rep').value, 2), lock: +$('lock').value,
+    vec: +$('vec').value, vecMode: +$('vecMode').value, ab: +$('ab').value,
+    sync: $('sync').checked, bpm: Math.max(40, Math.min(240, +$('bpm').value || 120)), keyDiv: +$('keyDiv').value, gridDiv: +$('grid').value,
+    adpcmOn: $('adOn').checked, corMode: +$('corMode').value, corrupt: corruptProb(+$('cor').value), corGate: +$('gate').value,
+    adTone: toneHz(+$('tone').value), blockSize: BLOCKS[+$('blk').value], adpcmMix: +$('adMix').value,
+    tame: $('tame').checked, wet: +$('wet').value, gain: +$('gain').value,
+  };
+}
+function refreshLabels() {
+  for (const id in fmt) { const el = $(id + '_v'); if (el) el.textContent = fmt[id]($(id).value); }
+  const on = $('sync').checked;
+  document.querySelectorAll('[data-sync]').forEach((r) => r.classList.toggle('off', (r.dataset.sync === 'on') !== on));
+}
+
+// ---------- audio graph ----------
+let ctx = null, node = null, fallbackEngine = null, analyser = null;
+const slot = { A: { src: null, gain: null, buf: {} }, B: { src: null, gain: null, buf: {} } };
+let t0 = 0;
+function post(msg) { if (node && node.port) node.port.postMessage(msg); else if (fallbackEngine) fallbackEngine.message(msg); }
+function sendParams() { refreshLabels(); post(collectParams()); }
+
+async function start() {
+  ctx = new AudioContext({ latencyHint: 'interactive' });
+  const N = 2048;
+  $('latency').textContent = `Latency ${N} samples (${(N / ctx.sampleRate * 1000).toFixed(1)} ms) · ${ctx.sampleRate} Hz`;
+  analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0;
+  slot.A.gain = ctx.createGain(); slot.B.gain = ctx.createGain();
+  slot.A.gain.gain.value = +$('lvlA').value; slot.B.gain.gain.value = +$('lvlB').value;
+  let mode;
+  try {
+    const url = URL.createObjectURL(new Blob([DSP_SRC], { type: 'application/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    node = new AudioWorkletNode(ctx, 'mosh-processor', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2] });
+    node.port.onmessage = (ev) => onFrames(ev.data);
+    slot.A.gain.connect(node, 0, 0); slot.B.gain.connect(node, 0, 1);
+    node.connect(analyser);
+    mode = 'AudioWorklet';
+  } catch (err) {
+    fallbackEngine = new (new Function(DSP_SRC + '\nreturn MoshEngine;')())(ctx.sampleRate);
+    const merger = ctx.createChannelMerger(2), sp = ctx.createScriptProcessor(1024, 2, 2);
+    slot.A.gain.connect(merger, 0, 0); slot.B.gain.connect(merger, 0, 1);
+    const o = new Float32Array(1024);
+    sp.onaudioprocess = (e) => {
+      const a = e.inputBuffer.getChannelData(0), b = e.inputBuffer.getChannelData(1);
+      fallbackEngine.process(a, b, o, a.length);
+      e.outputBuffer.getChannelData(0).set(o); e.outputBuffer.getChannelData(1).set(o);
+    };
+    merger.connect(sp); sp.connect(analyser);
+    mode = 'ScriptProcessor fallback';
+  }
+  analyser.connect(ctx.destination);
+  for (const w of ['A', 'B']) { const k = $('src' + w).value; if (GEN[k]) buildBuffer(w, k); }   // build before the clock starts
+  t0 = ctx.currentTime; post({ type: 'clock' });
+  await setSource('A', $('srcA').value); await setSource('B', $('srcB').value);
+  sendParams();
+  $('status').textContent = `Running (${mode}). Keys: hold M = mosh, hold B = bloom, H = heal.`;
+  $('start').textContent = '■ Stop';
+  requestAnimationFrame(draw);
+}
+
+function buildBuffer(which, kind) {
+  const s = slot[which];
+  if (!s.buf[kind]) {
+    const data = GEN[kind](ctx.sampleRate);
+    const b = ctx.createBuffer(1, data.length, ctx.sampleRate); b.copyToChannel(data, 0); s.buf[kind] = b;
+  }
+  return s.buf[kind];
+}
+
+async function setSource(which, kind) {
+  if (!ctx) return;
+  const s = slot[which];
+  if (s.src) { try { if (s.src.stop) s.src.stop(); } catch (_) {} s.src.disconnect(); if (s.stream) s.stream.getTracks().forEach((t) => t.stop()); s.src = null; s.stream = null; }
+  if (kind === 'mic') {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      s.stream = stream; s.src = ctx.createMediaStreamSource(stream); s.src.connect(s.gain);
+    } catch (e) { $('status').textContent = 'Microphone unavailable: ' + e.message; }
+    return;
+  }
+  let buf;
+  if (kind === 'file') { buf = s.buf.file; if (!buf) { $(which === 'A' ? 'fileA' : 'fileB').click(); return; } }
+  else buf = buildBuffer(which, kind);
+  const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+  src.connect(s.gain);
+  src.start(0, (ctx.currentTime - t0) % buf.duration);   // keep loops phase-locked to the groove clock
+  s.src = src;
+}
+
+async function loadFile(which, file) {
+  if (!file || !ctx) return;
+  try {
+    const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+    slot[which].buf.file = buf;
+    await setSource(which, 'file');
+  } catch (e) { $('status').textContent = 'Could not decode that file: ' + e.message; }
+}
+
+async function stop() {
+  if (!ctx) return;
+  for (const w of ['A', 'B']) if (slot[w].stream) slot[w].stream.getTracks().forEach((t) => t.stop());
+  await ctx.close();
+  ctx = null; node = null; fallbackEngine = null;
+  for (const w of ['A', 'B']) { slot[w].src = null; slot[w].buf = {}; }
+  $('start').textContent = '▶ Start audio'; $('status').textContent = 'Stopped.';
+}
+
+// ---------- visuals ----------
+const canvas = $('spec'), g2 = canvas.getContext('2d');
+let pendingFrames = [], glitchTotal = 0, lastPeak = 0, frameCounts = [0, 0, 0, 0];
+function onFrames(d) { pendingFrames.push(...d.f); glitchTotal = d.g; lastPeak = Math.max(lastPeak * 0.85, d.peak); }
+const LUT = (() => {
+  const stops = [[0, [8, 9, 12]], [0.25, [42, 20, 74]], [0.5, [150, 40, 90]], [0.75, [255, 122, 61]], [1, [255, 240, 200]]];
+  const lut = [];
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255; let k = 0; while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
+    const [ta, ca] = stops[k], [tb, cb] = stops[k + 1], u = (t - ta) / (tb - ta);
+    lut.push(`rgb(${ca.map((c, j) => Math.round(c + (cb[j] - c) * u)).join(',')})`);
+  }
+  return lut;
+})();
+function fitCanvas() { const r = canvas.getBoundingClientRect(); canvas.width = Math.round(r.width * devicePixelRatio); canvas.height = Math.round(260 * devicePixelRatio); g2.fillStyle = '#08090c'; g2.fillRect(0, 0, canvas.width, canvas.height); }
+fitCanvas(); addEventListener('resize', fitCanvas);
+let freqData = null;
+function draw() {
+  if (!ctx) return;
+  if (fallbackEngine && fallbackEngine.frameLog.length) {
+    onFrames({ f: fallbackEngine.frameLog, g: fallbackEngine.glitches, peak: fallbackEngine.peak });
+    fallbackEngine.frameLog = []; fallbackEngine.peak = 0;
+  }
+  const W = canvas.width, Hh = canvas.height, strip = Math.round(16 * devicePixelRatio), specH = Hh - strip - 2, dx = Math.max(2, Math.round(2 * devicePixelRatio));
+  g2.drawImage(canvas, dx, 0, W - dx, Hh, 0, 0, W - dx, Hh);
+  if (!freqData) freqData = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(freqData);
+  const nyq = ctx.sampleRate / 2, bins = freqData.length;
+  for (let y = 0; y < specH; y++) {
+    const f = 30 * Math.pow(18000 / 30, 1 - y / specH);
+    const v = freqData[Math.min(bins - 1, Math.round(f / nyq * bins))];
+    g2.fillStyle = LUT[v]; g2.fillRect(W - dx, y, dx, 1);
+  }
+  g2.fillStyle = '#08090c'; g2.fillRect(W - dx, specH, dx, Hh - specH);
+  if (pendingFrames.length) {
+    let pri = 0, col = '#3a3f4d';
+    for (const f of pendingFrames) {
+      const t = f & 3; frameCounts[t]++;
+      if ((f & 8) && pri < 5) { pri = 5; col = '#b57bff'; }
+      else if (t === 1 && pri < 4) { pri = 4; col = '#6ad1ff'; }
+      else if ((f & 4) && pri < 3) { pri = 3; col = '#ff4d6d'; }
+      else if (t === 2 && pri < 2) { pri = 2; col = '#ff7a3d'; }
+    }
+    pendingFrames = [];
+    g2.fillStyle = col; g2.fillRect(W - dx, specH + 3, dx, strip - 3);
+  }
+  $('meter').style.width = `${Math.min(100, lastPeak * 100)}%`;
+  $('stats').textContent = `ADPCM damage events: ${glitchTotal.toLocaleString()} · frames I/P/bloom: ${frameCounts[1]}/${frameCounts[0]}/${frameCounts[2]}`;
+  requestAnimationFrame(draw);
+}
+
+// ---------- wiring ----------
+for (const id of ['srcA', 'srcB']) for (const [v, label] of SOURCES) $(id).add(new Option(label, v));
+NOTE_NAMES.forEach((n, i) => $('root').add(new Option(n, String(i))));
+for (const k in SCALES) $('scale').add(new Option(SCALE_LABELS[k], k));
+for (const [v, l] of DIVS) $('keyDiv').add(new Option(l, v));
+for (const [v, l] of GRIDS) $('grid').add(new Option(l, v));
+
+function applyPreset(name) {
+  const p = PRESETS[name];
+  for (const k in p) { const el = $(k); if (!el) continue; if (el.type === 'checkbox') el.checked = p[k]; else el.value = p[k]; }
+  document.querySelectorAll('#presets button').forEach((b) => b.classList.toggle('sel', b.textContent === name));
+  sendParams();
+  if (ctx) { setSource('A', p.srcA); setSource('B', p.srcB); post({ type: 'heal' }); }
+}
+const pres = $('presets');
+pres.insertAdjacentHTML('beforeend', '<span>Presets:</span>');
+for (const name in PRESETS) {
+  const b = document.createElement('button'); b.textContent = name; if (name.startsWith('Raw')) b.className = 'raw';
+  b.onclick = () => applyPreset(name); pres.appendChild(b);
+}
+applyPreset('Drums pump the pad');
+
+const PARAM_IDS = ['m', 'pm', 'snap', 'detail', 'amt', 'root', 'scale', 'key', 'glide', 'rep', 'lock', 'vec', 'vecMode', 'ab', 'sync', 'bpm', 'keyDiv', 'grid', 'adOn', 'corMode', 'cor', 'gate', 'tone', 'blk', 'adMix', 'tame', 'wet', 'gain'];
+for (const id of PARAM_IDS) { $(id).addEventListener('input', sendParams); $(id).addEventListener('change', sendParams); }
+for (const w of ['A', 'B']) {
+  const lv = $('lvl' + w);
+  lv.addEventListener('input', () => { refreshLabels(); if (slot[w].gain) slot[w].gain.gain.value = +lv.value; });
+  $('src' + w).addEventListener('change', (e) => setSource(w, e.target.value));
+  $('file' + w).addEventListener('change', (e) => loadFile(w, e.target.files[0]));
+}
+$('start').onclick = () => (ctx ? stop() : start());
+
+function bindPad(el, type) {
+  const set = (on) => { el.classList.toggle('on', on); post({ type, on }); };
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); if ($('latch').checked) set(!el.classList.contains('on')); else { el.setPointerCapture(e.pointerId); set(true); } });
+  el.addEventListener('pointerup', () => { if (!$('latch').checked) set(false); });
+  el.addEventListener('pointercancel', () => { if (!$('latch').checked) set(false); });
+  return set;
+}
+const setMosh = bindPad($('padMosh'), 'mosh'), setBloom = bindPad($('padBloom'), 'bloom');
+const flashHeal = () => { post({ type: 'heal' }); $('padHeal').classList.add('on'); setTimeout(() => $('padHeal').classList.remove('on'), 120); };
+$('padHeal').addEventListener('pointerdown', flashHeal);
+const keyMap = { m: [setMosh, 'padMosh'], b: [setBloom, 'padBloom'] };
+addEventListener('keydown', (e) => {
+  if (e.repeat || ['SELECT', 'INPUT'].includes(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+  const k = e.key.toLowerCase();
+  if (keyMap[k]) { const [set, id] = keyMap[k]; set($('latch').checked ? !$(id).classList.contains('on') : true); }
+  if (k === 'h') flashHeal();
+});
+addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (keyMap[k] && !$('latch').checked) keyMap[k][0](false); });
+refreshLabels();
+</script>
+</body>
+</html>
